@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Face Lock Dashboard</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}" />
+</head>
+<body>
+  <div class="dashboard">
+    <!-- HEADER -->
+    <header>
+      <h2>🔒 Smart Face Lock System</h2>
+      <div class="system-status">
+        <span id="sys-status-dot" class="online"></span>
+        <span id="sys-status-text">Connected</span>
+      </div>
+      <div class="datetime">
+        <span id="date"></span> | <span id="time"></span>
+      </div>
+    </header>
+
+    <!-- MAIN -->
+    <main>
+      <!-- CAMERA SECTION -->
+      <section class="camera-section">
+        <div class="camera-card">
+          <img src="{{ url_for('video') }}" alt="Camera Feed" />
+        </div>
+        <div class="lock-state">
+          <h3>Current Status:</h3>
+          <div id="lock-indicator" class="locked">🔴 Locked</div>
+          <div class="buttons">
+            <button onclick="setLock(true)">Lock</button>
+            <button onclick="setLock(false)">Unlock</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- RECOGNIZED USER -->
+      <section class="recognition-status">
+        <h3>Recognized User:</h3>
+        <p id="recognized">No one detected</p>
+      </section>
+
+      <!-- ENVIRONMENT INFO -->
+      <section class="env-info">
+        <div class="env-card">
+          <h4>Temperature</h4>
+          <p id="temp">26°C</p>
+        </div>
+        <div class="env-card">
+          <h4>Light</h4>
+          <p id="light">Normal</p>
+        </div>
+        <div class="env-card">
+          <h4>Motion</h4>
+          <p id="motion">No Motion</p>
+        </div>
+      </section>
+
+      <!-- ACCESS LOGS -->
+      <section class="logs">
+        <h3>Access Logs</h3>
+        <ul id="log-list">
+          <li><span>--:--</span> - No activity yet</li>
+        </ul>
+      </section>
+
+      <!-- REGISTERED USERS -->
+      <section class="users">
+        <h3>Registered Users</h3>
+        <div class="user-actions">
+          <input type="text" id="newUserName" placeholder="Enter new user name" />
+          <button onclick="addUser()">Add</button>
+        </div>
+        <table id="user-table">
+          <thead>
+            <tr>
+              <th>ID</th>
+              <th>Name</th>
+              <th>Registered On</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="user-body"></tbody>
+        </table>
+      </section>
+    </main>
+  </div>
+
+  <!-- JAVASCRIPT SECTION -->
+  <script>
+    // Live Clock
+    function updateClock() {
+      const now = new Date();
+      document.getElementById("time").textContent = now.toLocaleTimeString();
+      document.getElementById("date").textContent = now.toLocaleDateString();
+    }
+    setInterval(updateClock, 1000);
+    updateClock();
+
+    // Lock / Unlock
+    function setLock(isLocked) {
+      const indicator = document.getElementById("lock-indicator");
+      if (isLocked) {
+        indicator.textContent = "🔴 Locked";
+        indicator.className = "locked";
+        addLog("System", "Locked");
+      } else {
+        indicator.textContent = "🟢 Unlocked";
+        indicator.className = "unlocked";
+        addLog("System", "Unlocked");
+      }
+    }
+
+    // Add logs manually (for lock/unlock)
+    function addLog(user, action) {
+      const list = document.getElementById("log-list");
+      const time = new Date().toLocaleTimeString();
+      const item = document.createElement("li");
+      item.innerHTML = `<span>${time}</span> - ${user} (${action})`;
+      list.prepend(item);
+    }
+
+    // Motion Detection Fetch
+    async function updateMotion() {
+      try {
+        const res = await fetch("/motion_status");
+        const data = await res.json();
+        const motionElem = document.getElementById("motion");
+        motionElem.textContent = data.motion ? "Motion Detected" : "No Motion";
+        motionElem.style.color = data.motion ? "#2ecc71" : "#e74c3c";
+      } catch (err) {
+        console.log("Motion fetch failed:", err);
+      }
+    }
+    setInterval(updateMotion, 1000);
+
+    // DeepFace Recognized User Fetch
+    async function updateRecognition() {
+      try {
+        const res = await fetch("/recognized_user");
+        const data = await res.json();
+        const elem = document.getElementById("recognized");
+        elem.textContent = data.name === "Unknown" ? "No Match" : data.name;
+        elem.style.color = data.name === "Unknown" ? "#e74c3c" : "#2ecc71";
+      } catch (err) {
+        console.log("Recognition fetch failed:", err);
+      }
+    }
+    setInterval(updateRecognition, 2000);
+
+    // Auto Logs Updater
+    async function updateLogs() {
+      try {
+        const res = await fetch("/logs");
+        const data = await res.json();
+        const logList = document.getElementById("log-list");
+        logList.innerHTML = "";
+        data.forEach((log) => {
+          const li = document.createElement("li");
+          li.innerHTML = `<span>${log.time}</span> - ${log.user} (${log.status})`;
+          logList.appendChild(li);
+        });
+      } catch (err) {
+        console.log("Logs fetch failed:", err);
+      }
+    }
+    setInterval(updateLogs, 3000);
+
+    // Registered Users Table
+    async function loadUsers() {
+      const res = await fetch("/get_users");
+      const users = await res.json();
+      const tbody = document.getElementById("user-body");
+      tbody.innerHTML = "";
+      users.forEach((u) => {
+        const row = document.createElement("tr");
+        row.innerHTML = `
+          <td>${u.id}</td>
+          <td>${u.name}</td>
+          <td>${u.registered_on}</td>
+          <td>${u.status}</td>
+          <td><button onclick="deleteUser(${u.id})">❌</button></td>
+        `;
+        tbody.appendChild(row);
+      });
+    }
+
+    async function addUser() {
+      const name = document.getElementById("newUserName").value.trim();
+      if (!name) return alert("Please enter a name");
+      await fetch("/add_user", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name }),
+      });
+      document.getElementById("newUserName").value = "";
+      loadUsers();
+    }
+
+    async function deleteUser(id) {
+      await fetch(`/delete_user/${id}`, { method: "DELETE" });
+      loadUsers();
+    }
+
+    loadUsers();
+  </script>
+</body>
+</html>
